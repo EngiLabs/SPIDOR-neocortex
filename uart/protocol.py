@@ -13,7 +13,8 @@ class Command(IntEnum):
     REQUEST_TELEMETRY = 0x05
     SET_LED = 0x06
     HOME = 0x07
-
+    RELAX = 0x08
+    WAKE = 0x09
 
 class Frame:
     @overload

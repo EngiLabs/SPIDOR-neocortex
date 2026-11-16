@@ -19,7 +19,9 @@ COMMAND_MAP: dict[str, Command] = {
     "set_pose": Command.SET_POSE,
     "telemetry": Command.REQUEST_TELEMETRY,
     "set_led": Command.SET_LED,
-    "home": Command.HOME
+    "home": Command.HOME,
+    "relax": Command.RELAX,
+    "wake": Command.WAKE,
 }
 
 
@@ -29,7 +31,7 @@ class RaidHandler:
 
     async def handle_server_command(self, message: dict[str, Any]) -> None:
         action = message.get("action", "")
-        params = message.get("params", {})
+        params = message.get("params") or message.get("payload") or {}
         command = COMMAND_MAP.get(action)
 
         if command is None:
@@ -45,10 +47,9 @@ class RaidHandler:
     @staticmethod
     def _encode_params(command: Command, params: dict[str, Any]) -> bytes:
         if command == Command.MOVE:
-            vx = int(params.get("vx", 0)) & 0xFF
-            vy = int(params.get("vy", 0)) & 0xFF
-            vr = int(params.get("vr", 0)) & 0xFF
-            return bytes([vx, vy, vr])
+            direction = int(params.get("direction", 1))
+            speed = int(params.get("speed", 200))
+            return bytes([direction & 0xFF, speed & 0xFF])
         if command == Command.SET_GAIT:
             gait_id = int(params.get("gait_id", 0)) & 0xFF
             return bytes([gait_id])
