@@ -54,10 +54,15 @@ class RaidHandler:
             gait_id = int(params.get("gait_id", 0)) & 0xFF
             return bytes([gait_id])
         if command == Command.SET_POSE:
-            roll = int(params.get("roll", 0)) & 0xFF
-            pitch = int(params.get("pitch", 0)) & 0xFF
-            yaw = int(params.get("yaw", 0)) & 0xFF
-            return bytes([roll, pitch, yaw])
+            if "angles" in params and isinstance(params["angles"], list):
+                angles = params["angles"]
+                packed = bytearray()
+                for i in range(12):
+                    val = int(angles[i] * 100) if i < len(angles) else 0
+                    packed.extend([(val >> 8) & 0xFF, val & 0xFF])
+                return bytes(packed)
+            packed = bytearray(24)
+            return bytes(packed)
         if command == Command.SET_LED:
             state = int(params.get("state", 0)) & 0xFF
             return bytes([state])
