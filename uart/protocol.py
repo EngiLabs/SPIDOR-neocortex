@@ -58,19 +58,20 @@ class Frame:
             if len(raw) != self.length + 4:
                 raise ValueError("Payload length mismatch")
             self.command_id = raw[3]
-            self.payload = raw[4:4 + self.length]
-            self._crc = raw[4 + self.length]
-            if self._crc != self._crc8(raw[:4 + self.length]):
+            payload_len = self.length - 1
+            self.payload = raw[4:4 + payload_len]
+            self._crc = raw[4 + payload_len]
+            if self._crc != self._crc8(raw[2:4 + payload_len]):
                 raise ValueError("CRC mismatch")
         elif do_manual and command_id is not None and payload is not None:
             if command_id not in (c.value for c in Command):
                 raise ValueError("Command mismatch")
 
             self.command_id = command_id
-            self.length = len(payload)
             self.payload = payload
+            self.length = len(payload) + 1  # commandID + payload
 
-            self._body = HEADER + bytes([self.length, self.command_id]) + self.payload
+            self._body = bytes([self.length, self.command_id]) + self.payload
             self._crc = self._crc8(self._body)
         else:
             raise ValueError("Invalid arguments: got None after parsing")
@@ -91,6 +92,5 @@ class Frame:
                 crc &= 0xFF
         return crc
 
-
     def encode(self) -> bytes:
-        return self._body + bytes([self._crc])
+        return HEADER + self._body + bytes([self._crc])
