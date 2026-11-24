@@ -22,7 +22,7 @@ class TelemetryCollector:
         while self._running:
             await self._request_telemetry()
             frame = await self._serial.receive()
-            if frame:
+            if frame and frame.command_id == Command.REQUEST_TELEMETRY:
                 telemetry = self._parse_telemetry(frame)
                 if telemetry:
                     await self._ws.send_message("telemetry", {"data": telemetry, "payload": telemetry})
@@ -33,35 +33,19 @@ class TelemetryCollector:
 
     @staticmethod
     def _parse_telemetry(frame: Frame) -> dict | None:
-        if len(frame.payload) < 2:
+        if len(frame.payload) < 26:
             return None
         try:
-            if len(frame.payload) >= 27:
-                accel_x, accel_y, accel_z = struct.unpack_from("<3f", frame.payload, 0)
-                gyro_x, gyro_y, gyro_z = struct.unpack_from("<3f", frame.payload, 12)
-                ir_lf = (frame.payload[24] << 8) | frame.payload[25]
-                battery_high = frame.payload[26]
-                raw_adc = battery_high << 2
-                voltage = round(raw_adc * (5.0 / 1024.0) * 2.0, 2)
-                pct = max(0, min(100, int((voltage - 6.0) / 2.4 * 100)))
-                return {
-                    "battery_voltage": voltage,
-                    "battery_percent": pct,
-                    "ir_sensors": [float(ir_lf)],
-                    "imu": {
-                        "accel": [round(accel_x, 2), round(accel_y, 2), round(accel_z, 2)],
-                        "gyro": [round(gyro_x, 2), round(gyro_y, 2), round(gyro_z, 2)],
-                    }
-                }
-            else:
-                battery_mv = struct.unpack_from("<H", frame.payload, 0)[0]
-                voltage = round(battery_mv / 1000.0, 2)
-                pct = max(0, min(100, int((voltage - 6.0) / 2.4 * 100)))
-                return {
-                    "battery_voltage": voltage,
-                    "battery_percent": pct,
-                    "ir_sensors": [],
-                }
+            accel_x, accel_y, accel_z = struct.unpack_from("<3f", frame.payload, 0)
+            gyro_x, gyro_y, gyro_z = struct.unpack_from("<3f", frame.payload, 12)
+            ir_lf = struct.unpack_from(">H", frame.payload, 24)[0]
+            return {
+                "ir_sensors": [float(ir_lf)],
+                "imu": {
+                    "accel": [round(accel_x, 4), round(accel_y, 4), round(accel_z, 4)],
+                    "gyro": [round(gyro_x, 4), round(gyro_y, 4), round(gyro_z, 4)],
+                },
+            }
         except struct.error:
             logger.warning("failed to parse telemetry frame")
             return None
