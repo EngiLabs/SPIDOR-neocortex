@@ -1,4 +1,5 @@
 import logging
+import struct
 
 from uart.protocol import Command, Frame
 from uart.serial_link import SerialLink
@@ -58,11 +59,11 @@ class RaidHandler:
                 angles = params["angles"]
                 packed = bytearray()
                 for i in range(12):
-                    val = int(angles[i] * 100) if i < len(angles) else 0
-                    packed.extend([(val >> 8) & 0xFF, val & 0xFF])
+                    deg = float(angles[i]) if i < len(angles) else 0.0
+                    val = max(-32768, min(32767, int(round(deg * 100))))
+                    packed.extend(struct.pack(">h", val))
                 return bytes(packed)
-            packed = bytearray(24)
-            return bytes(packed)
+            return bytes(24)
         if command == Command.SET_LED:
             state = int(params.get("state", 0)) & 0xFF
             return bytes([state])
