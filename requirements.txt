@@ -4,3 +4,7 @@ websockets
 aiortc
 opencv-python-headless
 numpy
+onnxruntime
+tokenizers
+scikit-learn
+joblib
