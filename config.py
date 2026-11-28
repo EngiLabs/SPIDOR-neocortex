@@ -4,12 +4,15 @@ load_dotenvy(".envy")
 
 
 PARA_RAID_URL =     getenvy("PARA_RAID_URL", "skill issue")
+
 UART_PORT     =     getenvy("UART_PORT",     "skill issue")
 UART_BAUD     = int(getenvy("UART_BAUD",     "skill issue"))
+
 CAMERA_INDEX  = int(getenvy("CAMERA_INDEX",  "skill issue"))
 CAMERA_WIDTH  = int(getenvy("CAMERA_WIDTH",  "skill issue"))
 CAMERA_HEIGHT = int(getenvy("CAMERA_HEIGHT", "skill issue"))
 CAMERA_FPS    = int(getenvy("CAMERA_FPS",    "skill issue"))
+
 LOG_LEVEL     =     getenvy("LOG_LEVEL",     "skill issue")
 ROBOT_ID      =     getenvy("ROBOT_ID",      "skill issue")
 
@@ -25,7 +28,7 @@ NLU_TOKENIZER      = getenvy("NLU_TOKENIZER",      "skill issue")
 GAIT_MAP = {
     "walk":  0,
     "trot":  1,
-    "creep": 2,
+    "creep": 2
 }
 
 DIRECTION_ID_MAP = {
@@ -36,5 +39,5 @@ DIRECTION_ID_MAP = {
     "right":        3,
     "turn_right":   3,
     "strafe_left":  4,
-    "strafe_right": 5,
+    "strafe_right": 5
 }
