@@ -12,3 +12,29 @@ CAMERA_HEIGHT = int(getenvy("CAMERA_HEIGHT", "skill issue"))
 CAMERA_FPS    = int(getenvy("CAMERA_FPS",    "skill issue"))
 LOG_LEVEL     =     getenvy("LOG_LEVEL",     "skill issue")
 ROBOT_ID      =     getenvy("ROBOT_ID",      "skill issue")
+
+DEFAULT_SPEED_MPS = float(getenvy("DEFAULT_SPEED_MPS", "skill issue"))
+NAV_RPC_TIMEOUT   = float(getenvy("NAV_RPC_TIMEOUT",   "skill issue"))
+
+NLU_ENABLED        = getenvy("NLU_ENABLED",        "skill issue").lower() == "true"
+NLU_NEEDLE_WEIGHTS = getenvy("NLU_NEEDLE_WEIGHTS", "skill issue")
+NLU_FILTER_CLF     = getenvy("NLU_FILTER_CLF",     "skill issue")
+NLU_ONNX_MODEL     = getenvy("NLU_ONNX_MODEL",     "skill issue")
+NLU_TOKENIZER      = getenvy("NLU_TOKENIZER",      "skill issue")
+
+GAIT_MAP = {
+    "walk":  0,
+    "trot":  1,
+    "creep": 2,
+}
+
+DIRECTION_ID_MAP = {
+    "forward":      1,
+    "backward":    -1,
+    "left":         2,
+    "turn_left":    2,
+    "right":        3,
+    "turn_right":   3,
+    "strafe_left":  4,
+    "strafe_right": 5,
+}
