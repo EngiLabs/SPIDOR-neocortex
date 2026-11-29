@@ -15,6 +15,8 @@ class TelemetryCollector:
         self._ws = ws_client
         self._poll_interval = poll_interval
         self._running = False
+        self.latest_telemetry: dict | None = None
+        self._fresh_event = asyncio.Event()
 
     async def run(self) -> None:
         self._running = True
@@ -25,8 +27,20 @@ class TelemetryCollector:
             if frame and frame.command_id == Command.REQUEST_TELEMETRY:
                 telemetry = self._parse_telemetry(frame)
                 if telemetry:
+                    self.latest_telemetry = telemetry
+                    self._fresh_event.set()
                     await self._ws.send_message("telemetry", {"data": telemetry, "payload": telemetry})
             await asyncio.sleep(self._poll_interval)
+
+    async def get_fresh_telemetry(self, timeout: float = 0.5) -> dict | None:
+        self._fresh_event.clear()
+        if not self._running:
+            await self._request_telemetry()
+        try:
+            await asyncio.wait_for(self._fresh_event.wait(), timeout=timeout)
+        except asyncio.TimeoutError:
+            pass
+        return self.latest_telemetry
 
     async def _request_telemetry(self) -> None:
         await self._serial.send(Frame(Command.REQUEST_TELEMETRY))
