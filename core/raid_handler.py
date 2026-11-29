@@ -15,6 +15,7 @@ from uart.serial_link import SerialLink
 
 if TYPE_CHECKING:
     from camera.capture import CameraCapture
+    from core.telemetry import TelemetryCollector
     from network.ws_client import WebSocketClient
     from nlu.engine import Text2RaidEngine
 
@@ -56,11 +57,13 @@ class RaidHandler:
         camera_link: "CameraCapture | None" = None,
         ws_client: "WebSocketClient | None" = None,
         nlu_engine: "Text2RaidEngine | None" = None,
+        telemetry_collector: "TelemetryCollector | None" = None,
     ) -> None:
         self._serial = serial_link
         self._camera = camera_link
         self._ws = ws_client
         self._nlu = nlu_engine
+        self._telemetry = telemetry_collector
 
         self.current_speed: int = 255
         self.current_gait: str = "walk"
@@ -201,7 +204,7 @@ class RaidHandler:
                 "image": photo_b64
             })
         logger.info("captured and dispatched photo response")
-        return {"status": "ok", "action": "photo"}
+        return {"status": "ok", "action": "photo", "image": photo_b64}
 
     async def request_server_navigation(
         self,
@@ -278,7 +281,7 @@ class RaidHandler:
             return {"status": "ok", "action": "wake"}
 
         if action in ("set_gait", "gait"):
-            gait_raw = cmd.get("gait_id") if "gait_id" in cmd else cmd.get("gait", "walk")
+            gait_raw = cmd.get("gait_id", cmd.get("gait", "walk"))
             gait_id = self._resolve_gait(gait_raw)
             if isinstance(gait_raw, str):
                 self.current_gait = gait_raw.lower()
@@ -300,8 +303,12 @@ class RaidHandler:
             return await self.capture_and_dispatch_photo()
 
         if action == "telemetry":
-            await self.send_uart(Command.REQUEST_TELEMETRY)
-            return {"status": "ok", "action": "telemetry"}
+            if self._telemetry is not None:
+                telem_data = await self._telemetry.get_fresh_telemetry(timeout=0.5)
+            else:
+                await self.send_uart(Command.REQUEST_TELEMETRY)
+                telem_data = None
+            return {"status": "ok", "action": "telemetry", "telemetry": telem_data}
 
         if action == "status":
             return {
@@ -384,10 +391,23 @@ class RaidHandler:
             return
 
         parsed = await self._nlu.parse(text)
-        execution: list[dict[str, Any]] = []
-        if parsed.get("status") == "ok" and execute:
-            execution = await self.execute_chain(parsed["raid_commands"])
+        if parsed.get("status") != "ok" or not execute:
+            resp = {
+                "req_id": req_id,
+                **parsed,
+                "execution": []
+            }
+            if self._ws is not None:
+                await self._ws.send_message("text_response", resp)
+            return
 
+        if self._ws is not None:
+            await self._ws.send_message("text_ack", {
+                "req_id": req_id,
+                **parsed,
+            })
+
+        execution = await self.execute_chain(parsed["raid_commands"])
         resp = {
             "req_id": req_id,
             **parsed,

@@ -32,8 +32,14 @@ async def main():
         enabled=NLU_ENABLED,
     )
     nlu_engine.load()
-    handler = RaidHandler(serial_link, camera_link=camera, ws_client=ws_client, nlu_engine=nlu_engine)
     telemetry = TelemetryCollector(serial_link, ws_client)
+    handler = RaidHandler(
+        serial_link,
+        camera_link=camera,
+        ws_client=ws_client,
+        nlu_engine=nlu_engine,
+        telemetry_collector=telemetry,
+    )
     webrtc = WebRTCClient(camera, ws_client)
 
     await serial_link.connect()
