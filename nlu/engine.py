@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import time
 from pathlib import Path
 from typing import Any
@@ -49,6 +50,7 @@ class Text2RaidEngine:
             )
 
             try:
+                os.environ.setdefault("CACTUS_TELEMETRY", "0")
                 import cactus
 
                 weights = str(self._weights_path) if self._weights_path.exists() else None
