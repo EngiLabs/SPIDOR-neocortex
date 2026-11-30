@@ -16,8 +16,9 @@ class CameraCapture:
         self._fps = fps
         self._cap: cv2.VideoCapture | None = None
         self._cap_lock = threading.Lock()
-        self._lock = asyncio.Lock()
         self._latest_frame: np.ndarray | None = None
+        self._grab_seq = 0
+        self._decoded_seq = 0
         self._running = False
 
     @property
@@ -37,6 +38,7 @@ class CameraCapture:
     def _open_capture(self) -> cv2.VideoCapture | None:
         try:
             cap = cv2.VideoCapture(self._index)
+            cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
             cap.set(cv2.CAP_PROP_FRAME_WIDTH, self._width)
             cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self._height)
             cap.set(cv2.CAP_PROP_FPS, self._fps)
@@ -44,48 +46,60 @@ class CameraCapture:
         except Exception:
             return None
 
-    async def _capture_frame(self) -> np.ndarray | None:
-        if not self._running or self._cap is None:
-            return None
-        loop = asyncio.get_running_loop()
-        return await loop.run_in_executor(None, self._read_frame)
-
     async def get_frame(self) -> np.ndarray | None:
         if not self._running or self._cap is None:
             return None
-        async with self._lock:
-            if self._latest_frame is not None:
-                return self._latest_frame.copy()
-        return await self._capture_frame()
+        loop = asyncio.get_running_loop()
+        return await loop.run_in_executor(None, self._retrieve_frame)
 
-    def _read_frame(self) -> np.ndarray | None:
+    def _grab_frame(self) -> bool:
+        with self._cap_lock:
+            if self._cap is None:
+                return False
+            if self._cap.grab():
+                self._grab_seq += 1
+                return True
+            return False
+
+    def _retrieve_frame(self) -> np.ndarray | None:
         with self._cap_lock:
             if self._cap is None:
                 return None
-            ret, frame = self._cap.read()
-            if ret:
-                return frame
+            if self._grab_seq == 0:
+                ret, frame = self._cap.read()
+                if ret and frame is not None:
+                    self._grab_seq += 1
+                    self._decoded_seq = self._grab_seq
+                    self._latest_frame = frame
+                    return frame.copy()
+                return None
+            if self._decoded_seq == self._grab_seq and self._latest_frame is not None:
+                return self._latest_frame.copy()
+            ret, frame = self._cap.retrieve()
+            if ret and frame is not None:
+                self._decoded_seq = self._grab_seq
+                self._latest_frame = frame
+                return frame.copy()
             return None
 
     async def run_continuous(self) -> None:
+        loop = asyncio.get_running_loop()
         while self._running:
-            frame = await self._capture_frame()
-            if frame is not None:
-                async with self._lock:
-                    self._latest_frame = frame
-            else:
+            grabbed = await loop.run_in_executor(None, self._grab_frame)
+            if not grabbed:
                 await asyncio.sleep(0.01)
 
     def _release_capture(self) -> None:
         with self._cap_lock:
+            self._latest_frame = None
+            self._grab_seq = 0
+            self._decoded_seq = 0
             if self._cap is not None:
                 self._cap.release()
                 self._cap = None
 
     async def stop(self) -> None:
         self._running = False
-        async with self._lock:
-            self._latest_frame = None
         loop = asyncio.get_running_loop()
         await loop.run_in_executor(None, self._release_capture)
         logger.info("camera stopped")
