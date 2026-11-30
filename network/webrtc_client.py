@@ -23,7 +23,7 @@ class CameraStreamTrack(VideoStreamTrack):
         pts, time_base = await self.next_timestamp()
         frame_data = await self._camera.get_frame()
         if frame_data is None:
-            frame_data = np.zeros((CAMERA_WIDTH, CAMERA_HEIGHT, 3), dtype=np.uint8)
+            frame_data = np.zeros((CAMERA_HEIGHT, CAMERA_WIDTH, 3), dtype=np.uint8)
         video_frame = VideoFrame.from_ndarray(frame_data, format="bgr24")
         video_frame.pts = pts
         video_frame.time_base = time_base
@@ -41,9 +41,18 @@ class WebRTCClient:
         self._ws_client.on("webrtc_ice", self._handle_ice_candidate)
 
     async def start_offer(self) -> None:
+        if self._pc is not None:
+            await self.stop()
+
+        await self._camera.start_stream()
         self._pc = RTCPeerConnection()
         track = CameraStreamTrack(self._camera)
         self._pc.addTrack(track)
+
+        @self._pc.on("connectionstatechange")
+        async def on_state_change() -> None:
+            if self._pc and self._pc.connectionState in ("failed", "closed", "disconnected"):
+                await self.stop()
 
         offer = await self._pc.createOffer()
         await self._pc.setLocalDescription(offer)
@@ -70,6 +79,8 @@ class WebRTCClient:
 
     async def stop(self) -> None:
         if self._pc:
-            await self._pc.close()
+            pc = self._pc
             self._pc = None
+            await pc.close()
+        await self._camera.stop_stream()
         logger.info("WRTC stopped")
