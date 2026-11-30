@@ -8,3 +8,4 @@ onnxruntime
 tokenizers
 scikit-learn
 joblib
+cactus-compute>=4.0.0
