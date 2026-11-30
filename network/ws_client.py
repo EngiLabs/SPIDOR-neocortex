@@ -32,7 +32,7 @@ class WebSocketClient:
             self._connected = True
             await self.send_message("status", {"state": "online", "robot_id": self._robot_id})
             logger.info("WS connected to %s", self._url)
-        except:
+        except Exception:
             self._connected = False
             logger.warning("WS unavailable at %s", self._url)
 

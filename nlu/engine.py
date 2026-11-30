@@ -66,7 +66,7 @@ class Text2RaidEngine:
                 "loaded" if not isinstance(self._agent, _NullNeedleAgent) else "fallback",
             )
             return True
-        except:
+        except Exception:
             logger.exception("Failed to initialize Text2RaidEngine")
             self._ready = False
             return False

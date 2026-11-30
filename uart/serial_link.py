@@ -28,7 +28,7 @@ class SerialLink:
             )
             self._connected = True
             logger.info("UART connected on %s @ %d", self._port, self._baudrate)
-        except:
+        except Exception:
             self._connected = False
             logger.warning("UART unavailable on %s", self._port)
 
