@@ -38,10 +38,11 @@ OUT_OF_DOMAIN_RE = re.compile(
 )
 
 DOMAIN_RESCUE_RE = re.compile(
-    r"\b(?:рысь\w*|trot|creep|walk|фар[уы]\b|лампочк\w*|фонар\w*|светодиод\w*|подсветк\w*|"
+    r"(?:\b(?:рысь\w*|trot|creep|walk|фар[уы]\b|лампочк\w*|фонар\w*|светодиод\w*|подсветк\w*|"
     r"селфи|скриншот\w*|сфотк\w*|сфотографир\w*|телеметри\w*|гироскоп\w*|акселерометр\w*|"
     r"серв(?:ы|у|ам|ами|опривод\w*)|не\s+гони\b|притормози\w*|"
-    r"присядь\w*|пригнись|останови\w*|стоп\b|стопэ\b|замри|крадись)\b",
+    r"присядь\w*|пригнись|останови\w*|стоп\b|стопэ\b|замри|крадись)\b|"
+    r"\d+(?:\.\d+)?\s*(?:см|мм|м\b|метр\w*|сантиметр\w*|шаг(?:а|ов)?\b|градус\w*|°))",
     re.IGNORECASE,
 )
 
@@ -242,62 +243,55 @@ def parse_angle_deg(text: str) -> float | None:
 
 
 def verify_and_fix_calls(clause: str, calls: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    if not calls:
+        return calls
+
     t = clause.lower()
-    m_spd = re.search(r"\bскорост\w*\s+(?:до\s+|на\s+)?(\d+)\b", t)
-    if m_spd and not MOVE_DIR_RE.search(t):
-        return [{"name": "set_speed", "arguments": {"speed": max(1, min(255, int(m_spd.group(1))))}}]
+    fixed: list[dict[str, Any]] = []
+    for call in calls:
+        name = str(call.get("name", ""))
+        args = dict(call.get("arguments") or {})
 
-    if NAV_QUERY_RE.search(t):
-        nums = [float(x) for x in re.findall(r"[+-]?\d+(?:\.\d+)?", t)]
-        if len(nums) == 2:
-            return [{"name": "navigate_to", "arguments": {"x": nums[0], "y": nums[1]}}]
+        if name == "navigate_to":
+            nums = [float(x) for x in re.findall(r"[+-]?\d+(?:\.\d+)?", t)]
+            if len(nums) == 2:
+                args["x"] = nums[0]
+                args["y"] = nums[1]
 
-    dist = parse_distance_m(t)
-    dur = parse_duration_s(t)
-    ang = parse_angle_deg(t)
-    d = parse_direction(t)
+        elif name == "move_distance":
+            dist = parse_distance_m(t)
+            if dist is not None:
+                args["distance_m"] = max(0.05, min(5.0, dist))
+            d = parse_direction(t)
+            if d is not None:
+                args["direction"] = d
 
-    if TURN_VERB_RE.search(t) and dist is None and dur is None:
-        if d in ("left", "right"):
-            return [{"name": "turn_robot", "arguments": {"direction": d, "angle_deg": ang if ang is not None else 90.0}}]
-        if re.search(r"\b(?:полный\s+(?:оборот|разворот)|вокруг\s+себя|360)\b", t):
-            return [{"name": "turn_robot", "arguments": {"direction": "right", "angle_deg": 360.0}}]
-        return [{"name": "turn_robot", "arguments": {"direction": "right", "angle_deg": ang if ang is not None else 180.0}}]
+        elif name == "move_duration":
+            dur = parse_duration_s(t)
+            if dur is not None:
+                args["duration_s"] = max(0.1, min(30.0, dur))
+            d = parse_direction(t)
+            if d is not None:
+                args["direction"] = d
 
-    if d is not None and dist is not None and not TURN_VERB_RE.search(t):
-        return [{"name": "move_distance", "arguments": {"direction": d, "distance_m": dist}}]
+        elif name == "turn_robot":
+            ang = parse_angle_deg(t)
+            if ang is not None:
+                args["angle_deg"] = max(5.0, min(360.0, ang))
+            d = parse_direction(t)
+            if d in ("left", "right"):
+                args["direction"] = d
 
-    if d is not None and dur is not None and not TURN_VERB_RE.search(t):
-        return [{"name": "move_duration", "arguments": {"direction": d, "duration_s": dur}}]
+        elif name == "set_speed":
+            m_spd = re.search(r"\bскорост\w*\s+(?:до\s+|на\s+)?(\d+)\b", t)
+            if m_spd:
+                args["speed"] = max(1, min(255, int(m_spd.group(1))))
+            elif "speed" in args:
+                args["speed"] = max(1, min(255, int(args["speed"])))
 
-    if re.search(r"\b(?:сфотк\w*|сфотографир\w*|фотк[уи]\b|селфи|скриншот\w*|снимок|сними\s+(?:кадр|то\b)|щёлкни\s+(?:камерой|фотку)|зафиксируй\s+картинку|зафотк\w*|покажи\s+(?:что\s+видишь|картинку))\b", t):
-        return [{"name": "capture_photo", "arguments": {}}]
+        fixed.append({"name": name, "arguments": args})
 
-    if re.search(r"\b(?:стоп\w*|останови\w*|замри|хватит|тормози|стой(?!к)|прекрати\w*|отбой)\b", t):
-        return [{"name": "stop_robot", "arguments": {}}]
-
-    if re.search(r"\b(?:свет\w*|светодиод\w*|подсветк\w*|led\b|фонар\w*|ламп\w*|фар[уы]\b|освещени\w*)\b", t):
-        if re.search(r"\b(?:выключи\w*|погаси\w*|потуши\w*|отключи\w*|убери\w*|выруби\w*)\b", t):
-            return [{"name": "set_led", "arguments": {"enabled": False}}]
-        if re.search(r"\b(?:включи\w*|зажги\w*|вруби\w*|подсвети\w*)\b", t):
-            return [{"name": "set_led", "arguments": {"enabled": True}}]
-
-    if not MOVE_DIR_RE.search(t) and re.search(r"\b(?:не\s+гони|притормози\w*|сбавь\s+(?:скорость|ход|темп)|помедленнее|потише|тише\s+едь)\b", t):
-        return [{"name": "set_speed", "arguments": {"speed": 100}}]
-
-    if re.search(r"\b(?:стартов\w+\s+стойк\w*|исходн\w+\s+(?:положени\w*|поз\w*|позици\w*)|начальн\w+\s+положени\w*|домой|\bhome\b|встань\s+ровно)\b", t):
-        return [{"name": "power_pose", "arguments": {"action": "home"}}]
-
-    if re.search(r"\b(?:приляг\w*|отдохн\w*|расслабь\w*|отпусти\s+серв\w*|\brelax\b|ложись)\b", t):
-        return [{"name": "power_pose", "arguments": {"action": "relax"}}]
-
-    if re.search(r"\b(?:задери\s+(?:нос|передн\w+)|отклонись\s+назад|наклони\w*\s+(?:корпус\s+)?назад|приподними\s+нос|подними\s+передн\w+|откинь\s+корпус\s+назад|tilt_back)\b", t):
-        return [{"name": "set_pose_preset", "arguments": {"preset": "tilt_back"}}]
-
-    if re.search(r"\b(?:нос\s+пониже|опусти\s+(?:нос|передн\w+)|наклони\w*\s+(?:корпус\s+|голову\s+|мордой\s+)?(?:вперёд|вперед|вниз)|посмотри\s+вниз|tilt_forward)\b", t):
-        return [{"name": "set_pose_preset", "arguments": {"preset": "tilt_forward"}}]
-
-    return calls
+    return fixed
 
 
 def is_complex_query(query: str) -> bool:
