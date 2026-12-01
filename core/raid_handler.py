@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 import struct
 import uuid
 from base64 import b64encode
@@ -10,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 import cv2
 
 import config
-from uart.protocol import Command, Frame
+from uart.protocol import Command, Frame, SystemSubCmd
 from uart.serial_link import SerialLink
 
 if TYPE_CHECKING:
@@ -21,22 +22,6 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-COMMAND_MAP: dict[str, Command] = {
-    "move": Command.MOVE,
-    "stop": Command.STOP,
-    "estop": Command.STOP,
-    "set_gait": Command.SET_GAIT,
-    "gait": Command.SET_GAIT,
-    "set_pose": Command.SET_POSE,
-    "pose": Command.SET_POSE,
-    "telemetry": Command.REQUEST_TELEMETRY,
-    "set_led": Command.SET_LED,
-    "led": Command.SET_LED,
-    "home": Command.HOME,
-    "relax": Command.RELAX,
-    "wake": Command.WAKE
-}
-
 MOVE_ACTIONS: frozenset[str] = frozenset({
     "move",
     "forward",
@@ -46,8 +31,16 @@ MOVE_ACTIONS: frozenset[str] = frozenset({
     "turn_left",
     "turn_right",
     "strafe_left",
-    "strafe_right"
+    "strafe_right",
 })
+
+
+def _clamp_i16(val: float | int) -> int:
+    return max(-32768, min(32767, int(round(float(val)))))
+
+
+def _clamp_u16(val: float | int) -> int:
+    return max(0, min(65535, int(round(float(val)))))
 
 
 class RaidHandler:
@@ -98,21 +91,104 @@ class RaidHandler:
             return gait
         return config.GAIT_MAP.get(str(gait).lower(), 0)
 
+    @staticmethod
+    def _direction_to_twist(direction_id: int, eff_speed: int) -> tuple[float, float, float]:
+        ratio = max(1, min(255, eff_speed)) / 255.0
+        lin = config.MAX_LINEAR_SPEED_MMS * ratio
+        ang = config.MAX_ANGULAR_SPEED_MRADS * ratio
+
+        if direction_id == 1:       # forward
+            return 0.0, lin, 0.0
+        if direction_id == -1:      # backward
+            return 0.0, -lin, 0.0
+        if direction_id == 2:       # turn_left (+omega CCW)
+            return 0.0, 0.0, ang
+        if direction_id == 3:       # turn_right (-omega CW)
+            return 0.0, 0.0, -ang
+        if direction_id == 4:       # strafe_left (-Vx)
+            return -lin, 0.0, 0.0
+        if direction_id == 5:       # strafe_right (+Vx)
+            return lin, 0.0, 0.0
+        return 0.0, lin, 0.0
+
     async def send_uart(self, command: Command, params: dict[str, Any] | None = None) -> None:
         payload = self._encode_params(command, params or {})
         frame = Frame(command, payload)
         await self._serial.send(frame)
 
-    async def stop_motion(self, cancel_chain: bool = False) -> None:
+    async def stop_motion(self, cancel_chain: bool = False, immediate: bool = False) -> None:
         if cancel_chain:
             self._cancel_chain_task()
         self._cancel_move_task()
-        await self.send_uart(Command.STOP)
+        await self.send_uart(Command.STOP, {"immediate": 1 if immediate else 0})
 
     def set_speed(self, speed: int) -> int:
         self.current_speed = max(1, min(255, int(speed)))
         logger.info("current speed updated to %d", self.current_speed)
         return self.current_speed
+
+    async def set_twist_timed(
+        self,
+        vx_mms: float,
+        vz_mms: float,
+        omega_mrad_s: float = 0.0,
+        duration_s: float | None = None,
+        wait: bool = False,
+        label: str = "twist",
+    ) -> dict[str, Any]:
+        self._cancel_move_task()
+
+        await self.send_uart(Command.SET_TWIST, {
+            "vx_mms": vx_mms,
+            "vz_mms": vz_mms,
+            "omega_mrad_s": omega_mrad_s,
+        })
+        logger.info(
+            "sent UART SET_TWIST (%s): vx=%.1f mm/s, vz=%.1f mm/s, omega=%.1f mrad/s, dur=%s",
+            label,
+            vx_mms,
+            vz_mms,
+            omega_mrad_s,
+            f"{duration_s:.2f}s" if duration_s is not None and duration_s > 0 else "continuous",
+        )
+
+        if duration_s is not None and float(duration_s) > 0:
+            wait_sec = float(duration_s)
+
+            async def _timed_stop() -> None:
+                try:
+                    await asyncio.sleep(wait_sec)
+                    await self.send_uart(Command.STOP, {"immediate": 0})
+                    logger.info("timed twist (%s) completed after %.2fs", label, wait_sec)
+                except asyncio.CancelledError:
+                    pass
+
+            task = asyncio.create_task(_timed_stop())
+            self._move_task = task
+            if wait:
+                try:
+                    await task
+                except asyncio.CancelledError:
+                    await self.send_uart(Command.STOP, {"immediate": 0})
+                    raise
+            return {
+                "status": "ok",
+                "action": "twist",
+                "vx_mms": round(vx_mms, 1),
+                "vz_mms": round(vz_mms, 1),
+                "omega_mrad_s": round(omega_mrad_s, 1),
+                "duration_s": round(wait_sec, 2),
+                "timed": True,
+            }
+
+        return {
+            "status": "ok",
+            "action": "twist",
+            "vx_mms": round(vx_mms, 1),
+            "vz_mms": round(vz_mms, 1),
+            "omega_mrad_s": round(omega_mrad_s, 1),
+            "timed": False,
+        }
 
     async def move_timed(
         self,
@@ -122,62 +198,32 @@ class RaidHandler:
         speed: int | None = None,
         wait: bool = False,
     ) -> dict[str, Any]:
-        self._cancel_move_task()
-
         eff_speed = self.current_speed if speed is None else max(1, min(255, int(speed)))
         direction_id = self._resolve_direction(direction)
+        vx_mms, vz_mms, omega_mrad_s = self._direction_to_twist(direction_id, eff_speed)
 
         calc_duration: float | None = None
         if duration_s is not None and float(duration_s) > 0:
             calc_duration = float(duration_s)
         elif distance_m is not None and float(distance_m) > 0:
-            speed_ratio = max(1, min(255, eff_speed)) / 255.0
-            actual_mps = config.DEFAULT_SPEED_MPS * speed_ratio
-            calc_duration = float(distance_m) / actual_mps
+            lin_mps = math.hypot(vx_mms, vz_mms) / 1000.0
+            actual_mps = lin_mps if lin_mps > 1e-4 else (config.DEFAULT_SPEED_MPS * (eff_speed / 255.0))
+            calc_duration = float(distance_m) / max(actual_mps, 1e-3)
 
-        await self.send_uart(Command.MOVE, {"direction": direction_id, "speed": eff_speed})
-        logger.info(
-            "sent UART MOVE: dir=%s (id=%d), speed=%d, duration=%s",
-            direction,
-            direction_id,
-            eff_speed,
-            f"{calc_duration:.2f}s" if calc_duration is not None else "continuous"
+        res = await self.set_twist_timed(
+            vx_mms=vx_mms,
+            vz_mms=vz_mms,
+            omega_mrad_s=omega_mrad_s,
+            duration_s=calc_duration,
+            wait=wait,
+            label=str(direction),
         )
-
-        if calc_duration is not None and calc_duration > 0:
-            async def _timed_stop(wait_sec: float) -> None:
-                try:
-                    await asyncio.sleep(wait_sec)
-                    await self.send_uart(Command.STOP)
-                    logger.info("timed movement (%s) completed after %.2fs", direction, wait_sec)
-                except asyncio.CancelledError:
-                    pass
-
-            task = asyncio.create_task(_timed_stop(calc_duration))
-            self._move_task = task
-            if wait:
-                try:
-                    await task
-                except asyncio.CancelledError:
-                    await self.send_uart(Command.STOP)
-                    raise
-            return {
-                "status": "ok",
-                "action": "move",
-                "direction": direction,
-                "speed": eff_speed,
-                "duration_s": round(calc_duration, 2),
-                "distance_m": distance_m,
-                "timed": True
-            }
-
-        return {
-            "status": "ok",
-            "action": "move",
-            "direction": direction,
-            "speed": eff_speed,
-            "timed": False
-        }
+        res["action"] = "move"
+        res["direction"] = direction
+        res["speed"] = eff_speed
+        if distance_m is not None:
+            res["distance_m"] = distance_m
+        return res
 
     async def capture_and_dispatch_photo(self) -> dict[str, Any]:
         if self._camera is None:
@@ -253,6 +299,16 @@ class RaidHandler:
             spd = self.set_speed(int(cmd.get("speed", self.current_speed)))
             return {"status": "ok", "action": "set_speed", "speed": spd}
 
+        if action in ("twist", "set_twist"):
+            return await self.set_twist_timed(
+                vx_mms=float(cmd.get("vx_mms", cmd.get("vx", 0.0))),
+                vz_mms=float(cmd.get("vz_mms", cmd.get("vz", 0.0))),
+                omega_mrad_s=float(cmd.get("omega_mrad_s", cmd.get("omega", 0.0))),
+                duration_s=cmd.get("duration_s"),
+                wait=wait_motion,
+                label="twist",
+            )
+
         if action in MOVE_ACTIONS:
             direction = cmd.get("direction")
             if direction is None:
@@ -265,33 +321,82 @@ class RaidHandler:
                 wait=wait_motion
             )
 
+        if action == "goto_delta":
+            self._cancel_move_task()
+            dx_mm = float(cmd.get("dx_mm", cmd.get("dx", 0.0)))
+            dz_mm = float(cmd.get("dz_mm", cmd.get("dz", 0.0)))
+            dpsi_mrad = float(cmd.get("dpsi_mrad", cmd.get("dpsi", 0.0)))
+            max_v_mms = float(cmd.get("max_v_mms", config.MAX_LINEAR_SPEED_MMS))
+            await self.send_uart(Command.GOTO_DELTA, {
+                "dx_mm": dx_mm,
+                "dz_mm": dz_mm,
+                "dpsi_mrad": dpsi_mrad,
+                "max_v_mms": max_v_mms,
+            })
+            if wait_motion:
+                est_sec = max(math.hypot(dx_mm, dz_mm) / max(max_v_mms, 15.0), abs(dpsi_mrad) / 600.0) + 0.5
+                await asyncio.sleep(est_sec)
+            return {
+                "status": "ok",
+                "action": "goto_delta",
+                "dx_mm": dx_mm,
+                "dz_mm": dz_mm,
+                "dpsi_mrad": dpsi_mrad,
+                "timed": wait_motion,
+            }
+
+        if action in ("body_pose", "set_body_pose"):
+            await self.send_uart(Command.SET_BODY_POSE, cmd)
+            return {"status": "ok", "action": "set_body_pose"}
+
+        if action in ("leg_vectors", "set_leg_vectors"):
+            self._cancel_move_task()
+            await self.send_uart(Command.SET_LEG_VECTORS, cmd)
+            return {"status": "ok", "action": "set_leg_vectors"}
+
         if action in ("stop", "estop"):
-            await self.stop_motion(cancel_chain=cancel_chain_on_stop)
+            await self.stop_motion(
+                cancel_chain=cancel_chain_on_stop,
+                immediate=(action == "estop" or bool(cmd.get("immediate", False))),
+            )
             return {"status": "ok", "action": "stop"}
 
         if action in ("home", "relax"):
             if cancel_chain_on_stop:
                 self._cancel_chain_task()
             self._cancel_move_task()
-            await self.send_uart(COMMAND_MAP[action])
+            sub = SystemSubCmd.HOME if action == "home" else SystemSubCmd.RELAX
+            await self.send_uart(Command.SYSTEM_CTRL, {"subcmd": int(sub)})
             return {"status": "ok", "action": action}
 
         if action == "wake":
-            await self.send_uart(Command.WAKE)
+            await self.send_uart(Command.SYSTEM_CTRL, {"subcmd": int(SystemSubCmd.WAKE)})
             return {"status": "ok", "action": "wake"}
 
-        if action in ("set_gait", "gait"):
+        if action == "reset_odom":
+            await self.send_uart(Command.SYSTEM_CTRL, {"subcmd": int(SystemSubCmd.RESET_ODOM)})
+            return {"status": "ok", "action": "reset_odom"}
+
+        if action in ("set_gait", "gait", "set_gait_params"):
             gait_raw = cmd.get("gait_id", cmd.get("gait", "walk"))
             gait_id = self._resolve_gait(gait_raw)
+            gait_name = str(gait_raw).lower() if isinstance(gait_raw, str) else "walk"
             if isinstance(gait_raw, str):
-                self.current_gait = gait_raw.lower()
-            await self.send_uart(Command.SET_GAIT, {"gait_id": gait_id})
+                self.current_gait = gait_name
+
+            preset = config.GAIT_PRESETS.get(gait_name, (gait_id, 1000, 25, 8))
+            await self.send_uart(Command.SET_GAIT_PARAMS, {
+                "gait_id": gait_id,
+                "cycle_ms": cmd.get("cycle_ms", preset[1]),
+                "lift_mm": cmd.get("lift_mm", preset[2]),
+                "com_shift_mm": cmd.get("com_shift_mm", preset[3]),
+            })
             return {"status": "ok", "action": "set_gait", "gait_id": gait_id}
 
-        if action in ("set_pose", "pose"):
+        if action in ("set_pose", "pose", "set_pose_angles"):
             self._cancel_move_task()
             angles = cmd.get("angles") or []
-            await self.send_uart(Command.SET_POSE, {"angles": angles})
+            await self.send_uart(Command.SET_POSE_ANGLES, {"angles": angles})
             return {"status": "ok", "action": "set_pose"}
 
         if action in ("set_led", "led"):
@@ -418,26 +523,69 @@ class RaidHandler:
 
     @staticmethod
     def _encode_params(command: Command, params: dict[str, Any]) -> bytes:
-        if command == Command.MOVE:
-            direction = int(params.get("direction", 1))
-            speed = int(params.get("speed", 200))
-            return bytes([direction & 0xFF, speed & 0xFF])
-        if command == Command.SET_GAIT:
+        if command == Command.SET_TWIST:
+            vx = _clamp_i16(params.get("vx_mms", 0))
+            vz = _clamp_i16(params.get("vz_mms", 0))
+            omega = _clamp_i16(params.get("omega_mrad_s", 0))
+            return struct.pack("<3h", vx, vz, omega)
+
+        if command == Command.STOP:
+            mode = 1 if params.get("immediate") else 0
+            return struct.pack("<B", mode)
+
+        if command == Command.SET_GAIT_PARAMS:
             gait_id = int(params.get("gait_id", 0)) & 0xFF
-            return bytes([gait_id])
-        if command == Command.SET_POSE:
-            if "angles" in params and isinstance(params["angles"], list):
-                angles = params["angles"]
-                packed = bytearray()
-                for i in range(12):
-                    deg = float(angles[i]) if i < len(angles) else 0.0
-                    val = max(-32768, min(32767, int(round(deg * 100))))
-                    packed.extend(struct.pack(">h", val))
-                return bytes(packed)
-            return bytes(24)
+            cycle_ms = _clamp_u16(params.get("cycle_ms", 1000))
+            lift_mm = max(5, min(65, int(round(float(params.get("lift_mm", 25))))))
+            com_shift_mm = max(0, min(30, int(round(float(params.get("com_shift_mm", 8))))))
+            return struct.pack("<BHBB", gait_id, cycle_ms, lift_mm, com_shift_mm)
+
+        if command == Command.SET_BODY_POSE:
+            dx = _clamp_i16(float(params.get("dx", 0.0)) * 10.0)
+            dy = _clamp_i16(float(params.get("dy", 0.0)) * 10.0)
+            dz = _clamp_i16(float(params.get("dz", 0.0)) * 10.0)
+            roll = _clamp_i16(float(params.get("roll_mrad", float(params.get("roll", 0.0)) * 1000.0)))
+            pitch = _clamp_i16(float(params.get("pitch_mrad", float(params.get("pitch", 0.0)) * 1000.0)))
+            yaw = _clamp_i16(float(params.get("yaw_mrad", float(params.get("yaw", 0.0)) * 1000.0)))
+            return struct.pack("<6h", dx, dy, dz, roll, pitch, yaw)
+
+        if command == Command.GOTO_DELTA:
+            dx = _clamp_i16(params.get("dx_mm", 0))
+            dz = _clamp_i16(params.get("dz_mm", 0))
+            dpsi = _clamp_i16(params.get("dpsi_mrad", 0))
+            max_v = _clamp_u16(params.get("max_v_mms", 80))
+            return struct.pack("<3hH", dx, dz, dpsi, max_v)
+
+        if command == Command.SET_LEG_VECTORS:
+            leg_mask = int(params.get("leg_mask", 0x0F)) & 0x0F
+            mode = int(params.get("mode", 0)) & 0xFF
+            scale = 10.0 if mode == 0 else 1.0
+            vecs = params.get("vectors") or []
+            flat: list[int] = []
+            for i in range(4):
+                v = vecs[i] if i < len(vecs) and isinstance(vecs[i], (list, tuple)) else (0.0, 0.0, 0.0)
+                flat.append(_clamp_i16(float(v[0]) * scale if len(v) > 0 else 0.0))
+                flat.append(_clamp_i16(float(v[1]) * scale if len(v) > 1 else 0.0))
+                flat.append(_clamp_i16(float(v[2]) * scale if len(v) > 2 else 0.0))
+            return struct.pack("<BB12h", leg_mask, mode, *flat)
+
+        if command == Command.SET_POSE_ANGLES:
+            angles = params.get("angles") or []
+            vals = [
+                _clamp_i16(float(angles[i]) * 100.0 if i < len(angles) else 0.0)
+                for i in range(12)
+            ]
+            return struct.pack("<12h", *vals)
+
+        if command == Command.SYSTEM_CTRL:
+            subcmd = int(params.get("subcmd", 0)) & 0xFF
+            arg = int(params.get("arg", 0)) & 0xFF
+            return struct.pack("<BB", subcmd, arg)
+
         if command == Command.SET_LED:
             state = int(params.get("state", 0)) & 0xFF
-            return bytes([state])
+            return struct.pack("<B", state)
+
         return b""
 
     @staticmethod
