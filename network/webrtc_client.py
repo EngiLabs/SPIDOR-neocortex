@@ -45,21 +45,22 @@ class WebRTCClient:
             await self.stop()
 
         await self._camera.start_stream()
-        self._pc = RTCPeerConnection()
+        pc = RTCPeerConnection()
+        self._pc = pc
         track = CameraStreamTrack(self._camera)
-        self._pc.addTrack(track)
+        pc.addTrack(track)
 
-        @self._pc.on("connectionstatechange")
+        @pc.on("connectionstatechange")
         async def on_state_change() -> None:
-            if self._pc and self._pc.connectionState in ("failed", "closed", "disconnected"):
+            if self._pc is pc and pc.connectionState in ("failed", "closed", "disconnected"):
                 await self.stop()
 
-        offer = await self._pc.createOffer()
-        await self._pc.setLocalDescription(offer)
+        offer = await pc.createOffer()
+        await pc.setLocalDescription(offer)
 
         await self._ws_client.send_message("webrtc_offer", {
-            "sdp": self._pc.localDescription.sdp,
-            "sdp_type": self._pc.localDescription.type,
+            "sdp": pc.localDescription.sdp,
+            "sdp_type": pc.localDescription.type,
         })
         logger.info("WRTC offer sent")
 
