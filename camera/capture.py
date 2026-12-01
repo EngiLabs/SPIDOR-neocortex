@@ -38,11 +38,15 @@ class CameraCapture:
 
     def _open_capture(self) -> cv2.VideoCapture | None:
         try:
-            cap = cv2.VideoCapture(self._index)
-            cap.set(cv2.CAP_PROP_BUFFERSIZE, 2)
+            cap = cv2.VideoCapture(self._index, cv2.CAP_V4L2)
+            if not cap.isOpened():
+                cap.release()
+                cap = cv2.VideoCapture(self._index)
+            cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
             cap.set(cv2.CAP_PROP_FRAME_WIDTH, self._width)
             cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self._height)
             cap.set(cv2.CAP_PROP_FPS, self._fps)
+            cap.set(cv2.CAP_PROP_BUFFERSIZE, 2)
             return cap
         except Exception:
             return None
