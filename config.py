@@ -4,20 +4,19 @@ load_dotenvy(".envy")
 
 
 PARA_RAID_URL =     getenvy("PARA_RAID_URL", "skill issue")
-
 UART_PORT     =     getenvy("UART_PORT",     "skill issue")
 UART_BAUD     = int(getenvy("UART_BAUD",     "skill issue"))
-
 CAMERA_INDEX  = int(getenvy("CAMERA_INDEX",  "skill issue"))
 CAMERA_WIDTH  = int(getenvy("CAMERA_WIDTH",  "skill issue"))
 CAMERA_HEIGHT = int(getenvy("CAMERA_HEIGHT", "skill issue"))
 CAMERA_FPS    = int(getenvy("CAMERA_FPS",    "skill issue"))
-
 LOG_LEVEL     =     getenvy("LOG_LEVEL",     "skill issue")
 ROBOT_ID      =     getenvy("ROBOT_ID",      "skill issue")
 
-DEFAULT_SPEED_MPS = float(getenvy("DEFAULT_SPEED_MPS", "skill issue"))
-NAV_RPC_TIMEOUT   = float(getenvy("NAV_RPC_TIMEOUT",   "skill issue"))
+DEFAULT_SPEED_MPS       = float(getenvy("DEFAULT_SPEED_MPS",       "skill issue"))
+MAX_LINEAR_SPEED_MMS    = float(getenvy("MAX_LINEAR_SPEED_MMS",    "skill issue"))
+MAX_ANGULAR_SPEED_MRADS = float(getenvy("MAX_ANGULAR_SPEED_MRADS", "skill issue"))
+NAV_RPC_TIMEOUT         = float(getenvy("NAV_RPC_TIMEOUT",         "skill issue"))
 
 NLU_ENABLED        = getenvy("NLU_ENABLED",        "skill issue").lower() == "true"
 NLU_NEEDLE_WEIGHTS = getenvy("NLU_NEEDLE_WEIGHTS", "skill issue")
@@ -28,7 +27,13 @@ NLU_TOKENIZER      = getenvy("NLU_TOKENIZER",      "skill issue")
 GAIT_MAP = {
     "walk":  0,
     "trot":  1,
-    "creep": 2
+    "creep": 2,
+}
+
+GAIT_PRESETS: dict[str, tuple[int, int, int, int]] = {  # (gait_id, cycle_ms, lift_mm, com_shift_mm)
+    "walk":  (0, 1000, 25, 8),
+    "trot":  (1, 750,  25, 0),
+    "creep": (2, 1400, 25, 10),
 }
 
 DIRECTION_ID_MAP = {
@@ -39,5 +44,5 @@ DIRECTION_ID_MAP = {
     "right":        3,
     "turn_right":   3,
     "strafe_left":  4,
-    "strafe_right": 5
+    "strafe_right": 5,
 }
