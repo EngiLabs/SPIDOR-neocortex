@@ -6,15 +6,24 @@ HEADER = bytes([0xAA, 0x55])
 
 
 class Command(IntEnum):
-    MOVE = 0x01
+    SET_TWIST = 0x01
     STOP = 0x02
-    SET_GAIT = 0x03
-    SET_POSE = 0x04
-    REQUEST_TELEMETRY = 0x05
-    SET_LED = 0x06
-    HOME = 0x07
-    RELAX = 0x08
-    WAKE = 0x09
+    SET_GAIT_PARAMS = 0x03
+    SET_BODY_POSE = 0x04
+    GOTO_DELTA = 0x05
+    SET_LEG_VECTORS = 0x06
+    SET_POSE_ANGLES = 0x07
+    REQUEST_TELEMETRY = 0x08
+    SYSTEM_CTRL = 0x09
+    SET_LED = 0x0A
+
+
+class SystemSubCmd(IntEnum):
+    HOME = 0x00
+    RELAX = 0x01
+    WAKE = 0x02
+    RESET_ODOM = 0x03
+
 
 class Frame:
     @overload
@@ -33,20 +42,23 @@ class Frame:
         if len(args) == 1 and isinstance(args[0], bytes):
             raw = args[0]
             do_raw = True
-        elif len(kwargs) == 1 and isinstance(kwargs["raw"], bytes):
+        elif len(kwargs) == 1 and isinstance(kwargs.get("raw"), bytes):
             raw = kwargs.get("raw", None)
             do_raw = True
 
         # manual configuration route
+        elif len(args) == 1 and isinstance(args[0], int):
+            command_id = int(args[0])
+            payload = b""
+            do_manual = True
         elif len(args) == 2 and isinstance(args[0], int) and isinstance(args[1], bytes):
-            command_id = args[0]
+            command_id = int(args[0])
             payload = args[1]
             do_manual = True
-        elif len(kwargs) == 2 and isinstance(kwargs["command_id"], int) and isinstance(kwargs["payload"], bytes):
-            command_id = kwargs.get("command_id", None)
-            payload = kwargs.get("payload", None)
+        elif len(kwargs) == 2 and isinstance(kwargs.get("command_id"), int) and isinstance(kwargs.get("payload"), bytes):
+            command_id = int(kwargs["command_id"])
+            payload = kwargs["payload"]
             do_manual = True
-
         else:
             raise RuntimeError("Invalid arguments")
 
