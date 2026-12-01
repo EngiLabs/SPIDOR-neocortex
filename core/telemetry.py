@@ -47,18 +47,24 @@ class TelemetryCollector:
 
     @staticmethod
     def _parse_telemetry(frame: Frame) -> dict | None:
-        if len(frame.payload) < 26:
+        if len(frame.payload) < 39:
             return None
         try:
-            accel_x, accel_y, accel_z = struct.unpack_from("<3f", frame.payload, 0)
-            gyro_x, gyro_y, gyro_z = struct.unpack_from("<3f", frame.payload, 12)
-            ir_lf = struct.unpack_from(">H", frame.payload, 24)[0]
+            accel_x, accel_y, accel_z, gyro_x, gyro_y, gyro_z, \
+            ir_lf, ir_rf, ir_lb, ir_rb, \
+            dx_mm, dz_mm, dpsi_mrad, status_flags = struct.unpack_from("<6f4H3hB", frame.payload, 0)
             return {
-                "ir_sensors": [float(ir_lf)],
+                "ir_sensors": [float(ir_lf), float(ir_rf), float(ir_lb), float(ir_rb)],
                 "imu": {
                     "accel": [round(accel_x, 4), round(accel_y, 4), round(accel_z, 4)],
                     "gyro": [round(gyro_x, 4), round(gyro_y, 4), round(gyro_z, 4)],
                 },
+                "odom_delta": {
+                    "dx_mm": int(dx_mm),
+                    "dz_mm": int(dz_mm),
+                    "dpsi_mrad": int(dpsi_mrad),
+                },
+                "status_flags": int(status_flags),
             }
         except struct.error:
             logger.warning("failed to parse telemetry frame")
