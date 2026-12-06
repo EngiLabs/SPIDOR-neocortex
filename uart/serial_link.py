@@ -3,7 +3,7 @@ import logging
 
 import serial_asyncio
 
-from .protocol import Frame
+from .protocol import Frame, HEADER
 
 logger = logging.getLogger(__name__)
 
@@ -28,9 +28,9 @@ class SerialLink:
             )
             self._connected = True
             logger.info("UART connected on %s @ %d", self._port, self._baudrate)
-        except Exception:
+        except Exception as e:
             self._connected = False
-            logger.warning("UART unavailable on %s", self._port)
+            logger.warning("UART unavailable on %s: %s", self._port, e)
 
     async def send(self, frame: Frame) -> None:
         if not self._connected or self._writer is None:
@@ -45,10 +45,22 @@ class SerialLink:
             await asyncio.sleep(1)
             return None
         try:
-            header = await self._reader.readexactly(2)
+            prev = 0
+            while True:
+                b = (await self._reader.readexactly(1))[0]
+                if prev == HEADER[0] and b == HEADER[1]:
+                    break
+                prev = b
+
             length_byte = await self._reader.readexactly(1)
+            if length_byte[0] == 0:
+                logger.warning("UART frame error: zero length")
+                return None
             body_crc = await self._reader.readexactly(length_byte[0] + 1)
-            return Frame(header + length_byte + body_crc)
+            return Frame(HEADER + length_byte + body_crc)
+        except ValueError as e:
+            logger.warning("UART frame error: %s", e)
+            return None
         except Exception as e:
             logger.warning("UART read error: %s", e)
             self._connected = False
