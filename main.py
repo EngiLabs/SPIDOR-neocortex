@@ -30,6 +30,7 @@ async def main():
         onnx_path=NLU_ONNX_MODEL,
         tokenizer_path=NLU_TOKENIZER,
         enabled=NLU_ENABLED,
+        max_speed_mms=MAX_LINEAR_SPEED_MMS,
     )
     nlu_engine.load()
     telemetry = TelemetryCollector(serial_link, ws_client)

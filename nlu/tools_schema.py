@@ -13,6 +13,12 @@ POSE_PRESETS: dict[str, list[float]] = {
 }
 
 SECONDS_PER_90_DEG = 2.0
+DEFAULT_MAX_SPEED_MMS = 120.0
+
+
+def nlu_speed_to_mms(raw_speed: int | float, max_speed_mms: float = DEFAULT_MAX_SPEED_MMS) -> float:
+    clamped = max(1, min(255, int(round(float(raw_speed)))))
+    return round(max(1.0, (clamped / 255.0) * float(max_speed_mms)), 1)
 
 SPIDOR_TOOLS: list[dict[str, Any]] = [
     {
@@ -233,7 +239,7 @@ def _turn_direction_to_raid(direction: str) -> str:
     return "turn_left"
 
 
-def tool_call_to_raid_command(name: str, args: dict[str, Any]) -> dict[str, Any]:
+def tool_call_to_raid_command(name: str, args: dict[str, Any], max_speed_mms: float = DEFAULT_MAX_SPEED_MMS,) -> dict[str, Any]:
     if name == "move":
         direction = _move_direction_to_raid(str(args.get("direction", "forward")))
         return {"action": direction, "direction": direction}
@@ -255,7 +261,10 @@ def tool_call_to_raid_command(name: str, args: dict[str, Any]) -> dict[str, Any]
         }
 
     if name == "set_speed":
-        return {"action": "set_speed", "speed": int(args["speed"])}
+        return {
+            "action": "set_speed",
+            "speed_mms": nlu_speed_to_mms(args["speed"], max_speed_mms=max_speed_mms),
+        }
 
     if name == "turn_robot":
         direction = _turn_direction_to_raid(str(args.get("direction", "left")))

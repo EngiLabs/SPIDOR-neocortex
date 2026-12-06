@@ -8,18 +8,27 @@ from pathlib import Path
 from typing import Any
 
 from .offtopic_filter import OfftopicFilter
-from .tools_schema import SPIDOR_TOOLS, tool_call_to_raid_command
+from .tools_schema import DEFAULT_MAX_SPEED_MMS, SPIDOR_TOOLS, tool_call_to_raid_command
 
 logger = logging.getLogger(__name__)
 
 
 class Text2RaidEngine:
-    def __init__(self, weights_path: str, clf_path: str, onnx_path: str, tokenizer_path: str, enabled: bool = True) -> None:
+    def __init__(
+        self,
+        weights_path: str,
+        clf_path: str,
+        onnx_path: str,
+        tokenizer_path: str,
+        enabled: bool = True,
+        max_speed_mms: float = DEFAULT_MAX_SPEED_MMS,
+    ) -> None:
         self._weights_path = Path(weights_path)
         self._clf_path = Path(clf_path)
         self._onnx_path = Path(onnx_path)
         self._tokenizer_path = Path(tokenizer_path)
         self._enabled = enabled
+        self._max_speed_mms = float(max_speed_mms)
 
         self._filter: OfftopicFilter | None = None
         self._agent: Any = None
@@ -100,7 +109,9 @@ class Text2RaidEngine:
             name = str(call.get("name", ""))
             args = call.get("arguments") or {}
             try:
-                raid_commands.append(tool_call_to_raid_command(name, args))
+                raid_commands.append(
+                    tool_call_to_raid_command(name, args, max_speed_mms=self._max_speed_mms)
+                )
             except ValueError as exc:
                 logger.warning("skipping unknown tool call '%s': %s", name, exc)
 

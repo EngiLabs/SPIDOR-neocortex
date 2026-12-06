@@ -13,8 +13,8 @@ CAMERA_FPS    = int(getenvy("CAMERA_FPS",    "skill issue"))
 LOG_LEVEL     =     getenvy("LOG_LEVEL",     "skill issue")
 ROBOT_ID      =     getenvy("ROBOT_ID",      "skill issue")
 
-DEFAULT_SPEED_MPS       = float(getenvy("DEFAULT_SPEED_MPS",       "skill issue"))
 MAX_LINEAR_SPEED_MMS    = float(getenvy("MAX_LINEAR_SPEED_MMS",    "skill issue"))
+DEFAULT_SPEED_MMS       = float(getenvy("DEFAULT_SPEED_MMS",       MAX_LINEAR_SPEED_MMS))
 MAX_ANGULAR_SPEED_MRADS = float(getenvy("MAX_ANGULAR_SPEED_MRADS", "skill issue"))
 NAV_RPC_TIMEOUT         = float(getenvy("NAV_RPC_TIMEOUT",         "skill issue"))
 

@@ -58,7 +58,10 @@ class RaidHandler:
         self._nlu = nlu_engine
         self._telemetry = telemetry_collector
 
-        self.current_speed: int = 255
+        self.current_speed_mms: float = round(
+            max(1.0, min(config.MAX_LINEAR_SPEED_MMS, config.DEFAULT_SPEED_MMS)),
+            1,
+        )
         self.current_gait: str = "push"
         self._move_task: asyncio.Task[None] | None = None
         self._chain_task: asyncio.Task[list[dict[str, Any]]] | None = None
@@ -92,9 +95,9 @@ class RaidHandler:
         return config.GAIT_MAP.get(str(gait).lower(), 0)
 
     @staticmethod
-    def _direction_to_twist(direction_id: int, eff_speed: int) -> tuple[float, float, float]:
-        ratio = max(1, min(255, eff_speed)) / 255.0
-        lin = config.MAX_LINEAR_SPEED_MMS * ratio
+    def _direction_to_twist(direction_id: int, eff_speed_mms: float) -> tuple[float, float, float]:
+        lin = max(1.0, min(config.MAX_LINEAR_SPEED_MMS, float(eff_speed_mms)))
+        ratio = lin / max(config.MAX_LINEAR_SPEED_MMS, 1.0)
         ang = config.MAX_ANGULAR_SPEED_MRADS * ratio
 
         if direction_id == 1:       # forward
@@ -122,10 +125,13 @@ class RaidHandler:
         self._cancel_move_task()
         await self.send_uart(Command.STOP, {"immediate": 1 if immediate else 0})
 
-    def set_speed(self, speed: int) -> int:
-        self.current_speed = max(1, min(255, int(speed)))
-        logger.info("current speed updated to %d", self.current_speed)
-        return self.current_speed
+    def set_speed(self, speed_mms: float) -> float:
+        self.current_speed_mms = round(
+            max(1.0, min(config.MAX_LINEAR_SPEED_MMS, float(speed_mms))),
+            1,
+        )
+        logger.info("current speed updated to %.1f mm/s", self.current_speed_mms)
+        return self.current_speed_mms
 
     async def set_twist_timed(
         self,
@@ -195,19 +201,23 @@ class RaidHandler:
         direction: int | str,
         distance_m: float | None = None,
         duration_s: float | None = None,
-        speed: int | None = None,
+        speed_mms: float | None = None,
         wait: bool = False,
     ) -> dict[str, Any]:
-        eff_speed = self.current_speed if speed is None else max(1, min(255, int(speed)))
+        eff_speed_mms = (
+            self.current_speed_mms
+            if speed_mms is None
+            else round(max(1.0, min(config.MAX_LINEAR_SPEED_MMS, float(speed_mms))), 1)
+        )
         direction_id = self._resolve_direction(direction)
-        vx_mms, vz_mms, omega_mrad_s = self._direction_to_twist(direction_id, eff_speed)
+        vx_mms, vz_mms, omega_mrad_s = self._direction_to_twist(direction_id, eff_speed_mms)
 
         calc_duration: float | None = None
         if duration_s is not None and float(duration_s) > 0:
             calc_duration = float(duration_s)
         elif distance_m is not None and float(distance_m) > 0:
             lin_mps = math.hypot(vx_mms, vz_mms) / 1000.0
-            actual_mps = lin_mps if lin_mps > 1e-4 else (config.DEFAULT_SPEED_MPS * (eff_speed / 255.0))
+            actual_mps = lin_mps if lin_mps > 1e-4 else (eff_speed_mms / 1000.0)
             calc_duration = float(distance_m) / max(actual_mps, 1e-3)
 
         res = await self.set_twist_timed(
@@ -220,7 +230,7 @@ class RaidHandler:
         )
         res["action"] = "move"
         res["direction"] = direction
-        res["speed"] = eff_speed
+        res["speed_mms"] = eff_speed_mms
         if distance_m is not None:
             res["distance_m"] = distance_m
         return res
@@ -296,8 +306,9 @@ class RaidHandler:
         action = str(cmd.get("action", "")).lower()
 
         if action == "set_speed":
-            spd = self.set_speed(int(cmd.get("speed", self.current_speed)))
-            return {"status": "ok", "action": "set_speed", "speed": spd}
+            raw_spd = cmd.get("speed_mms", self.current_speed_mms)
+            spd = self.set_speed(float(raw_spd))
+            return {"status": "ok", "action": "set_speed", "speed_mms": spd}
 
         if action in ("twist", "set_twist"):
             return await self.set_twist_timed(
@@ -317,7 +328,7 @@ class RaidHandler:
                 direction=direction,
                 distance_m=cmd.get("distance_m"),
                 duration_s=cmd.get("duration_s"),
-                speed=cmd.get("speed"),
+                speed_mms=cmd.get("speed_mms"),
                 wait=wait_motion
             )
 
@@ -326,7 +337,7 @@ class RaidHandler:
             dx_mm = float(cmd.get("dx_mm", cmd.get("dx", 0.0)))
             dz_mm = float(cmd.get("dz_mm", cmd.get("dz", 0.0)))
             dpsi_mrad = float(cmd.get("dpsi_mrad", cmd.get("dpsi", 0.0)))
-            max_v_mms = float(cmd.get("max_v_mms", config.MAX_LINEAR_SPEED_MMS))
+            max_v_mms = float(cmd.get("max_v_mms", self.current_speed_mms))
             await self.send_uart(Command.GOTO_DELTA, {
                 "dx_mm": dx_mm,
                 "dz_mm": dz_mm,
@@ -419,7 +430,7 @@ class RaidHandler:
             return {
                 "status": "ok",
                 "action": "status",
-                "speed": self.current_speed,
+                "speed_mms": self.current_speed_mms,
                 "gait": self.current_gait
             }
 
