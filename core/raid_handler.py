@@ -59,7 +59,7 @@ class RaidHandler:
         self._telemetry = telemetry_collector
 
         self.current_speed: int = 255
-        self.current_gait: str = "walk"
+        self.current_gait: str = "push"
         self._move_task: asyncio.Task[None] | None = None
         self._chain_task: asyncio.Task[list[dict[str, Any]]] | None = None
         self._text_task: asyncio.Task[None] | None = None
@@ -378,20 +378,20 @@ class RaidHandler:
             return {"status": "ok", "action": "reset_odom"}
 
         if action in ("set_gait", "gait", "set_gait_params"):
-            gait_raw = cmd.get("gait_id", cmd.get("gait", "walk"))
+            gait_raw = cmd.get("gait", cmd.get("gait_id", "push"))
             gait_id = self._resolve_gait(gait_raw)
-            gait_name = str(gait_raw).lower() if isinstance(gait_raw, str) else "walk"
-            if isinstance(gait_raw, str):
-                self.current_gait = gait_name
+            id_to_name = {0: "push", 1: "trot", 2: "creep"}
+            gait_name = id_to_name.get(gait_id, "push")
+            self.current_gait = gait_name
 
-            preset = config.GAIT_PRESETS.get(gait_name, (gait_id, 1000, 25, 8))
+            preset = config.GAIT_PRESETS.get(gait_name, (gait_id, 2000, 26, 12))
             await self.send_uart(Command.SET_GAIT_PARAMS, {
                 "gait_id": gait_id,
                 "cycle_ms": cmd.get("cycle_ms", preset[1]),
                 "lift_mm": cmd.get("lift_mm", preset[2]),
                 "com_shift_mm": cmd.get("com_shift_mm", preset[3]),
             })
-            return {"status": "ok", "action": "set_gait", "gait_id": gait_id}
+            return {"status": "ok", "action": "set_gait", "gait_id": gait_id, "gait": gait_name}
 
         if action in ("set_pose", "pose", "set_pose_angles"):
             self._cancel_move_task()
@@ -535,9 +535,9 @@ class RaidHandler:
 
         if command == Command.SET_GAIT_PARAMS:
             gait_id = int(params.get("gait_id", 0)) & 0xFF
-            cycle_ms = _clamp_u16(params.get("cycle_ms", 1000))
-            lift_mm = max(5, min(65, int(round(float(params.get("lift_mm", 25))))))
-            com_shift_mm = max(0, min(30, int(round(float(params.get("com_shift_mm", 8))))))
+            cycle_ms = _clamp_u16(params.get("cycle_ms", 2000))
+            lift_mm = max(5, min(35, int(round(float(params.get("lift_mm", 26))))))
+            com_shift_mm = max(0, min(20, int(round(float(params.get("com_shift_mm", 12))))))
             return struct.pack("<BHBB", gait_id, cycle_ms, lift_mm, com_shift_mm)
 
         if command == Command.SET_BODY_POSE:
