@@ -384,7 +384,7 @@ class RaidHandler:
             gait_name = id_to_name.get(gait_id, "push")
             self.current_gait = gait_name
 
-            preset = config.GAIT_PRESETS.get(gait_name, (gait_id, 2000, 26, 12))
+            preset = config.GAIT_PRESETS.get(gait_name, (gait_id, 1200, 26, 12))
             await self.send_uart(Command.SET_GAIT_PARAMS, {
                 "gait_id": gait_id,
                 "cycle_ms": cmd.get("cycle_ms", preset[1]),
@@ -535,7 +535,7 @@ class RaidHandler:
 
         if command == Command.SET_GAIT_PARAMS:
             gait_id = int(params.get("gait_id", 0)) & 0xFF
-            cycle_ms = _clamp_u16(params.get("cycle_ms", 2000))
+            cycle_ms = _clamp_u16(params.get("cycle_ms", 1200))
             lift_mm = max(5, min(35, int(round(float(params.get("lift_mm", 26))))))
             com_shift_mm = max(0, min(20, int(round(float(params.get("com_shift_mm", 12))))))
             return struct.pack("<BHBB", gait_id, cycle_ms, lift_mm, com_shift_mm)
