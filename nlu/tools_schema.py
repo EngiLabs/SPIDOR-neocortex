@@ -5,11 +5,11 @@ from typing import Any
 
 # RF(phi, alpha, beta), LF(phi, alpha, beta), RB(phi, alpha, beta), LB(phi, alpha, beta)
 POSE_PRESETS: dict[str, list[float]] = {
-    "neutral":      [0.0, -11.61,  98.07,    0.0, -11.61,  98.07,    0.0, -11.61,  98.07,    0.0, -11.61,  98.07],
-    "crouch":       [0.0,   4.48, 115.22,    0.0,   4.48, 115.22,    0.0,   4.48, 115.22,    0.0,   4.48, 115.22],
-    "tall":         [0.0, -27.33,  76.88,    0.0, -27.33,  76.88,    0.0, -27.33,  76.88,    0.0, -27.33,  76.88],
-    "tilt_forward": [0.0,   0.31, 111.24,    0.0,   0.31, 111.24,    0.0, -23.32,  82.67,    0.0, -23.32,  82.67],
-    "tilt_back":    [0.0, -23.32,  82.67,    0.0, -23.32,  82.67,    0.0,   0.31, 111.24,    0.0,   0.31, 111.24],
+    "neutral":      [0.0,  -2.37, 104.18,    0.0,  -2.37, 104.18,    0.0,  -2.37, 104.18,    0.0,  -2.37, 104.18],
+    "crouch":       [0.0,  14.66, 119.33,    0.0,  14.66, 119.33,    0.0,  14.66, 119.33,    0.0,  14.66, 119.33],
+    "tall":         [0.0, -18.29,  85.32,    0.0, -18.29,  85.32,    0.0, -18.29,  85.32,    0.0, -18.29,  85.32],
+    "tilt_forward": [0.0,  10.21, 115.86,    0.0,  10.21, 115.86,    0.0, -14.32,  90.44,    0.0, -14.32,  90.44],
+    "tilt_back":    [0.0, -14.32,  90.44,    0.0, -14.32,  90.44,    0.0,  10.21, 115.86,    0.0,  10.21, 115.86],
 }
 
 SECONDS_PER_90_DEG = 2.0
@@ -271,7 +271,10 @@ def tool_call_to_raid_command(name: str, args: dict[str, Any]) -> dict[str, Any]
         return {"action": "stop"}
 
     if name == "set_gait":
-        return {"action": "set_gait", "gait": str(args.get("gait", "walk"))}
+        gait = str(args.get("gait", "push")).lower()
+        if gait == "walk":
+            gait = "push"
+        return {"action": "set_gait", "gait": gait}
 
     if name == "power_pose":
         return {"action": str(args.get("action", "home"))}
