@@ -26,6 +26,7 @@ NLU_TOKENIZER      = getenvy("NLU_TOKENIZER",      "skill issue")
 
 GAIT_MAP = {
     "push":  0,
+    "walk":  0,  # NLU model fallback
     "trot":  1,
     "creep": 2,
 }
