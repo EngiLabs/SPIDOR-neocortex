@@ -25,15 +25,15 @@ NLU_ONNX_MODEL     = getenvy("NLU_ONNX_MODEL",     "skill issue")
 NLU_TOKENIZER      = getenvy("NLU_TOKENIZER",      "skill issue")
 
 GAIT_MAP = {
-    "walk":  0,
+    "push":  0,
     "trot":  1,
     "creep": 2,
 }
 
 GAIT_PRESETS: dict[str, tuple[int, int, int, int]] = {  # (gait_id, cycle_ms, lift_mm, com_shift_mm)
-    "walk":  (0, 1000, 25, 8),
-    "trot":  (1, 750,  25, 0),
-    "creep": (2, 1400, 25, 10),
+    "push":  (0, 1200, 26, 12),
+    "trot":  (1, 900,  26, 0),
+    "creep": (2, 1200, 26, 12),
 }
 
 DIRECTION_ID_MAP = {
