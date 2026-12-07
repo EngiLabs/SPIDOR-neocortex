@@ -10,6 +10,7 @@ POSE_PRESETS: dict[str, list[float]] = {
     "tall":         [0.0, -18.29,  85.32,    0.0, -18.29,  85.32,    0.0, -18.29,  85.32,    0.0, -18.29,  85.32],
     "tilt_forward": [0.0,  10.21, 115.86,    0.0,  10.21, 115.86,    0.0, -14.32,  90.44,    0.0, -14.32,  90.44],
     "tilt_back":    [0.0, -14.32,  90.44,    0.0, -14.32,  90.44,    0.0,  10.21, 115.86,    0.0,  10.21, 115.86],
+    "tripod_rf":    [0.0,  -0.73,  80.13,   22.53, -1.12, 100.24,   22.53, -1.12, 100.24,    0.0, -16.09, 117.62],
 }
 
 SECONDS_PER_90_DEG = 2.0
@@ -162,7 +163,7 @@ SPIDOR_TOOLS: list[dict[str, Any]] = [
                 "preset": {
                     "type": "string",
                     "enum": list(POSE_PRESETS.keys()),
-                    "description": "Pose preset: neutral, crouch, tall, tilt_forward, tilt_back",
+                    "description": "Pose preset: neutral, crouch, tall, tilt_forward, tilt_back, tripod_rf",
                 },
             },
             "required": ["preset"],
