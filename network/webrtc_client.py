@@ -18,12 +18,13 @@ class CameraStreamTrack(VideoStreamTrack):
     def __init__(self, camera: "CameraCapture"):
         super().__init__()
         self._camera = camera
+        self._blank_frame = np.zeros((CAMERA_HEIGHT, CAMERA_WIDTH, 3), dtype=np.uint8)
 
     async def recv(self) -> VideoFrame:
         pts, time_base = await self.next_timestamp()
         frame_data = await self._camera.get_frame()
         if frame_data is None:
-            frame_data = np.zeros((CAMERA_HEIGHT, CAMERA_WIDTH, 3), dtype=np.uint8)
+            frame_data = self._blank_frame
         video_frame = VideoFrame.from_ndarray(frame_data, format="bgr24")
         video_frame.pts = pts
         video_frame.time_base = time_base
