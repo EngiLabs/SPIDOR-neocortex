@@ -47,14 +47,12 @@ class TelemetryCollector:
 
     @staticmethod
     def _parse_telemetry(frame: Frame) -> dict | None:
-        if len(frame.payload) < 39:
+        if len(frame.payload) < 31:
             return None
         try:
             accel_x, accel_y, accel_z, gyro_x, gyro_y, gyro_z, \
-            ir_lf, ir_rf, ir_lb, ir_rb, \
-            dx_mm, dz_mm, dpsi_mrad, status_flags = struct.unpack_from("<6f4H3hB", frame.payload, 0)
+            dx_mm, dz_mm, dpsi_mrad, status_flags = struct.unpack_from("<6f3hB", frame.payload, 0)
             return {
-                "ir_sensors": [float(ir_lf), float(ir_rf), float(ir_lb), float(ir_rb)],
                 "imu": {
                     "accel": [round(accel_x, 4), round(accel_y, 4), round(accel_z, 4)],
                     "gyro": [round(gyro_x, 4), round(gyro_y, 4), round(gyro_z, 4)],

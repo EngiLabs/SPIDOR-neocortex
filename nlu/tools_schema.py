@@ -200,7 +200,7 @@ SPIDOR_TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "get_telemetry",
-        "description": "Request fresh sensor telemetry (IR, IMU orientation/accel/gyro, position) from the robot.",
+        "description": "Request fresh sensor telemetry (IMU orientation/accel/gyro, odometry/position) from the robot.",
         "parameters": {
             "type": "object",
             "properties": {},
