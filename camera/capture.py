@@ -1,6 +1,9 @@
 import asyncio
 import logging
+import os
+import sys
 import threading
+import time
 
 import cv2
 import numpy as np
@@ -73,21 +76,23 @@ class CameraCapture:
                 self._cap.release()
                 self._cap = None
 
-            # Try configured index first, then fallback indices in case USB re-enumerated the camera
-            candidates = [self._index] + [i for i in (0, 1, 2) if i != self._index]
-            for idx in candidates:
-                cap = self._open_capture(idx)
-                if cap is not None and cap.isOpened():
+            if sys.platform.startswith("linux"):
+                dev_path = f"/dev/video{self._index}"
+                if not os.path.exists(dev_path) or not os.access(dev_path, os.R_OK | os.W_OK):
+                    return False
+
+            cap = self._open_capture(self._index)
+            if cap is not None and cap.isOpened():
+                # warm up
+                for _ in range(5):
                     ret, frame = cap.read()
                     if ret and frame is not None:
                         self._cap = cap
-                        if idx != self._index:
-                            logger.info("camera re-enumerated: switched from index %d to %d", self._index, idx)
-                            self._index = idx
                         with self._frame_lock:
                             self._latest_frame = frame
                         return True
-                    cap.release()
+                    time.sleep(0.1)
+                cap.release()
             return False
 
     async def start_stream(self) -> bool:
@@ -172,7 +177,7 @@ class CameraCapture:
                         reopen_attempts,
                     )
                 await loop.run_in_executor(None, self._release_capture)
-                await asyncio.sleep(1.0)
+                await asyncio.sleep(2.0)
                 if self._running and self._stream_wanted and self._stream_event.is_set():
                     reopened = await loop.run_in_executor(None, self._open_stream_sync)
                     if reopened:
