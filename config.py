@@ -33,7 +33,7 @@ GAIT_MAP = {
 
 GAIT_PRESETS: dict[str, tuple[int, int, int, int]] = {  # (gait_id, cycle_ms, lift_mm, com_shift_mm)
     "push":  (0, 1200, 26, 12),
-    "trot":  (1, 900,  26, 0),
+    "trot":  (1, 1000, 32, 0),
     "creep": (2, 1200, 26, 12),
 }
 
