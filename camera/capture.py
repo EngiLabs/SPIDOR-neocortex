@@ -12,11 +12,12 @@ logger = logging.getLogger(__name__)
 
 
 class CameraCapture:
-    def __init__(self, index: int, width: int, height: int, fps: int):
+    def __init__(self, index: int, width: int, height: int, fps: int, rotate_180: bool = False):
         self._index = index
         self._width = width
         self._height = height
         self._fps = fps
+        self._rotate_180 = bool(rotate_180)
         self._cap: cv2.VideoCapture | None = None
         self._cap_lock = threading.Lock()
         self._frame_lock = threading.Lock()
@@ -34,10 +35,20 @@ class CameraCapture:
         available = await loop.run_in_executor(None, self._probe_capture)
         if available:
             self._running = True
-            logger.info("camera %d started (%dx%d @ %dfps)", self._index, self._width, self._height, self._fps)
+            logger.info(
+                "camera %d started (%dx%d @ %dfps, rotate_180=%s)",
+                self._index,
+                self._width,
+                self._height,
+                self._fps,
+                self._rotate_180
+            )
         else:
             self._running = False
             logger.warning("camera %d unavailable", self._index)
+
+    def _orient_frame(self, frame: np.ndarray) -> np.ndarray:
+        return cv2.rotate(frame, cv2.ROTATE_180) if self._rotate_180 else frame
 
     def _open_capture(self, index: int | None = None) -> cv2.VideoCapture | None:
         idx = self._index if index is None else index
@@ -88,8 +99,9 @@ class CameraCapture:
                     ret, frame = cap.read()
                     if ret and frame is not None:
                         self._cap = cap
+                        oriented = self._orient_frame(frame)
                         with self._frame_lock:
-                            self._latest_frame = frame
+                            self._latest_frame = oriented
                         return True
                     time.sleep(0.1)
                 cap.release()
@@ -137,8 +149,9 @@ class CameraCapture:
             ret, frame = self._cap.read()
             if not ret or frame is None:
                 return False
+        oriented = self._orient_frame(frame)
         with self._frame_lock:
-            self._latest_frame = frame
+            self._latest_frame = oriented
         return True
 
     def _snapshot_frame(self) -> np.ndarray | None:
@@ -153,7 +166,7 @@ class CameraCapture:
                     return None
                 ret, frame = cap.read()
                 if ret and frame is not None:
-                    return frame
+                    return self._orient_frame(frame)
                 return None
             finally:
                 cap.release()
