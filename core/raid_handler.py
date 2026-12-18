@@ -62,7 +62,7 @@ class RaidHandler:
             max(1.0, min(config.MAX_LINEAR_SPEED_MMS, config.DEFAULT_SPEED_MMS)),
             1,
         )
-        self.current_gait: str = "push"
+        self.current_gait: str = "trot"
         self._move_task: asyncio.Task[None] | None = None
         self._chain_task: asyncio.Task[list[dict[str, Any]]] | None = None
         self._text_task: asyncio.Task[None] | None = None
@@ -92,7 +92,17 @@ class RaidHandler:
     def _resolve_gait(gait: int | str) -> int:
         if isinstance(gait, int):
             return gait
-        return config.GAIT_MAP.get(str(gait).lower(), 0)
+        return config.GAIT_MAP.get(str(gait).lower(), 1)
+
+    async def sync_default_gait(self) -> None:
+        gait_id, cycle_ms, lift_mm, com_shift_mm = config.GAIT_PRESETS.get("trot", (1, 1000, 32, 0))
+        self.current_gait = "trot"
+        await self.send_uart(Command.SET_GAIT_PARAMS, {
+            "gait_id": gait_id,
+            "cycle_ms": cycle_ms,
+            "lift_mm": lift_mm,
+            "com_shift_mm": com_shift_mm,
+        })
 
     @staticmethod
     def _direction_to_twist(direction_id: int, eff_speed_mms: float) -> tuple[float, float, float]:
@@ -389,13 +399,13 @@ class RaidHandler:
             return {"status": "ok", "action": "reset_odom"}
 
         if action in ("set_gait", "gait", "set_gait_params"):
-            gait_raw = cmd.get("gait", cmd.get("gait_id", "push"))
+            gait_raw = cmd.get("gait", cmd.get("gait_id", "trot"))
             gait_id = self._resolve_gait(gait_raw)
             id_to_name = {0: "push", 1: "trot", 2: "creep"}
-            gait_name = id_to_name.get(gait_id, "push")
+            gait_name = id_to_name.get(gait_id, "trot")
             self.current_gait = gait_name
 
-            preset = config.GAIT_PRESETS.get(gait_name, (gait_id, 1200, 26, 12))
+            preset = config.GAIT_PRESETS.get(gait_name, (gait_id, 1000, 32, 0))
             await self.send_uart(Command.SET_GAIT_PARAMS, {
                 "gait_id": gait_id,
                 "cycle_ms": cmd.get("cycle_ms", preset[1]),
@@ -545,7 +555,7 @@ class RaidHandler:
             return struct.pack("<B", mode)
 
         if command == Command.SET_GAIT_PARAMS:
-            gait_id = int(params.get("gait_id", 0)) & 0xFF
+            gait_id = int(params.get("gait_id", 1)) & 0xFF
             cycle_ms = _clamp_u16(params.get("cycle_ms", 1200))
             lift_mm = max(5, min(35, int(round(float(params.get("lift_mm", 26))))))
             com_shift_mm = max(0, min(20, int(round(float(params.get("com_shift_mm", 12))))))

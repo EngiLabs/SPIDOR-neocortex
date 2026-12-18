@@ -50,6 +50,7 @@ async def main():
     webrtc = WebRTCClient(camera, ws_client)
 
     await serial_link.connect()
+    await handler.sync_default_gait()
     await ws_client.connect()
     await camera.start()
     await webrtc.setup()

@@ -14,7 +14,7 @@ POSE_PRESETS: dict[str, list[float]] = {
 }
 
 SECONDS_PER_90_DEG = 2.0
-DEFAULT_MAX_SPEED_MMS = 120.0
+DEFAULT_MAX_SPEED_MMS = 200.0
 
 
 def nlu_speed_to_mms(raw_speed: int | float, max_speed_mms: float = DEFAULT_MAX_SPEED_MMS) -> float:
@@ -281,7 +281,7 @@ def tool_call_to_raid_command(name: str, args: dict[str, Any], max_speed_mms: fl
         return {"action": "stop"}
 
     if name == "set_gait":
-        gait = str(args.get("gait", "push")).lower()
+        gait = str(args.get("gait", "trot")).lower()
         if gait == "walk":
             gait = "push"
         return {"action": "set_gait", "gait": gait}
